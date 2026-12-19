@@ -53,7 +53,7 @@ export function UnwrapModal({
           <button
             onClick={onCancel}
             aria-label="Cancel opening gift"
-            className="flex h-10 w-10 items-center justify-center rounded-full bg-stone-200/70 text-stone-700 active:scale-95"
+            className="flex h-11 w-11 items-center justify-center rounded-full bg-stone-200/70 text-stone-700 active:scale-95"
           >
             <X className="h-5 w-5" />
           </button>
@@ -61,7 +61,7 @@ export function UnwrapModal({
 
         {pending.relaxedRule && (
           <div className="mb-3 rounded-xl border border-amber-300 bg-amber-50 p-3 text-xs font-medium text-amber-900">
-            Heads up: Because of the remaining gift constraints, we picked the closest available wrapped gift.
+            Heads up: With this group size/pairing, no strictly partner-free wrapped gift was left, so we picked the closest available gift.
           </div>
         )}
 
@@ -87,7 +87,9 @@ export function UnwrapModal({
             </p>
             <p className="mt-1.5 text-sm text-stone-600">
               {usePhysicalTags
-                ? "Verified not yours and not your partner's! Unwrap it in real life, then tap below."
+                ? pending.relaxedRule
+                  ? 'Unwrap this gift in real life, then tap below to add it to the board.'
+                  : "Verified not yours and not your partner's! Unwrap it in real life, then tap below."
                 : 'Unwrap it in real life, show everyone, then tap below to add it to the board.'}
             </p>
 

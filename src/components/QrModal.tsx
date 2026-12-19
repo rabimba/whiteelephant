@@ -41,7 +41,7 @@ export function QrModal({ open, onClose, roomCode, connectedCount }: QrModalProp
           <button
             onClick={onClose}
             aria-label="Close invite modal"
-            className="flex h-10 w-10 items-center justify-center rounded-full bg-stone-200/70 text-stone-700 active:scale-95"
+            className="flex h-11 w-11 items-center justify-center rounded-full bg-stone-200/70 text-stone-700 active:scale-95"
           >
             <X className="h-5 w-5" />
           </button>

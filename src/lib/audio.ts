@@ -4,9 +4,43 @@
  */
 let audioCtx: AudioContext | null = null;
 let muted = false;
+let unlockBound = false;
 
 export function setAudioMuted(next: boolean): void {
   muted = next;
+}
+
+/**
+ * Unlocks Web Audio on the first real user gesture so iOS Safari allows
+ * turn/steal/freeze chimes triggered later by remote WebRTC updates.
+ */
+export function initAudioUnlock(): void {
+  if (unlockBound || typeof window === 'undefined') return;
+  unlockBound = true;
+  const unlock = () => {
+    try {
+      const Ctor =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+      if (!Ctor) return;
+      if (!audioCtx) audioCtx = new Ctor();
+      if (audioCtx.state === 'suspended') {
+        audioCtx.resume().catch(() => {});
+      }
+      // Play a silent 1-sample buffer to satisfy iOS Safari gesture requirement
+      const buf = audioCtx.createBuffer(1, 1, 22050);
+      const src = audioCtx.createBufferSource();
+      src.buffer = buf;
+      src.connect(audioCtx.destination);
+      src.start(0);
+    } catch {
+      // ignore
+    }
+    window.removeEventListener('pointerdown', unlock);
+    window.removeEventListener('touchstart', unlock);
+  };
+  window.addEventListener('pointerdown', unlock, { passive: true });
+  window.addEventListener('touchstart', unlock, { passive: true });
 }
 
 function getCtx(): AudioContext | null {

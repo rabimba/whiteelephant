@@ -68,27 +68,54 @@ export function createInitialState(
     openedCounter: 0,
     logs: [],
   };
+  const secretSalt = `${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
+  const baseWithSalt = {
+    ...cloneCore(core as GameState),
+    _idSalt: secretSalt,
+  };
   return {
     ...core,
     actionLog: [],
-    baseSnapshot: cloneCore(core as GameState),
+    baseSnapshot: baseWithSalt,
   };
+}
+
+function hashOpaqueId(seed: string): string {
+  // Pure deterministic 2x32-bit mixing hash (no Math.random inside reducer so undo replay matches 100%)
+  let h1 = 0x811c9dc5;
+  let h2 = 0x9e3779b9;
+  for (let i = 0; i < seed.length; i++) {
+    const ch = seed.charCodeAt(i);
+    h1 ^= ch;
+    h1 = Math.imul(h1, 0x01000193);
+    h2 ^= ch + i;
+    h2 = Math.imul(h2, 0x85ebca6b);
+  }
+  h1 = (h1 ^ (h1 >>> 16)) >>> 0;
+  h2 = (h2 ^ (h2 >>> 13)) >>> 0;
+  return `g_${h1.toString(36)}${h2.toString(36)}`;
+}
+
+function makeOpaqueGiftId(state: GameState, index = 0): string {
+  const salt = `${state.roomCode}:${state.baseSnapshot?.version ?? 0}:${state.version}:${index}:${state.gifts.length}`;
+  // Mix with the secret per-room baseSnapshot salt (never sent over the network)
+  const secret = (state.baseSnapshot as { _idSalt?: string } | null)?._idSalt ?? '';
+  return hashOpaqueId(`${secret}|${salt}`);
 }
 
 function ensureTagPoolForNoTagMode(state: GameState): Gift[] {
   if (state.rules.usePhysicalTags) return state.gifts;
   const existing = state.gifts.filter((g) => !g.isOpened || g.currentHolderId);
   if (existing.length === state.players.length) return existing;
-  return state.players.map((p, idx) => ({
-    id: `gift-auto-${idx + 1}`,
+  return state.players.map((_, idx) => ({
+    id: makeOpaqueGiftId(state, idx),
     physicalTag: `${idx + 1}`,
     broughtByPlayerId: '',
     isOpened: false,
     currentHolderId: null,
     stealCount: 0,
     stolenByPlayerIds: [],
-    _ownerHint: p.id,
-  })).map(({ _ownerHint: _, ...g }) => g);
+  }));
 }
 
 function transitionAfterAllOpened(
@@ -215,6 +242,8 @@ export function applyAction(state: GameState, action: GameAction): GameState {
     }
 
     case 'REGISTER_GIFT_TAG': {
+      // Prevent modifying secret gift tags once the draw or game has started
+      if (state.phase !== 'LOBBY') return state;
       const player = next.players.find((p) => p.id === action.playerId);
       if (!player) return state;
       const cleanTag = action.physicalTag.trim();
@@ -233,7 +262,7 @@ export function applyAction(state: GameState, action: GameAction): GameState {
         existing.physicalTag = cleanTag;
       } else {
         next.gifts.push({
-          id: action.giftId ?? `gift-${player.id}`,
+          id: action.giftId ?? makeOpaqueGiftId(state, next.gifts.length),
           physicalTag: cleanTag,
           broughtByPlayerId: player.id,
           isOpened: false,
@@ -397,6 +426,14 @@ export function applyAction(state: GameState, action: GameAction): GameState {
     case 'COMPLETE_OPEN': {
       if (next.phase !== 'PLAYING') return state;
       if (next.currentActorId !== action.playerId) return state;
+      // Enforce that only the safely assigned pendingUnwrap gift can be opened
+      if (
+        !next.pendingUnwrap ||
+        next.pendingUnwrap.playerId !== action.playerId ||
+        next.pendingUnwrap.giftId !== action.giftId
+      ) {
+        return state;
+      }
       const gift = next.gifts.find((g) => g.id === action.giftId);
       if (!gift || gift.isOpened) return state;
       const actor = next.players.find((p) => p.id === action.playerId);
@@ -580,6 +617,16 @@ export function applyAction(state: GameState, action: GameAction): GameState {
       const target = next.players.find((p) => p.id === action.toPlayerId);
       if (!gift || !target) return state;
       const prevHolderId = gift.currentHolderId;
+      if (prevHolderId === target.id) return state;
+
+      // Never leave a player holding two gifts: swap with target's existing gift if they hold one
+      const targetCurrentGift = next.gifts.find(
+        (g) => g.isOpened && g.id !== gift.id && g.currentHolderId === target.id
+      );
+      if (targetCurrentGift) {
+        targetCurrentGift.currentHolderId = prevHolderId;
+      }
+
       gift.currentHolderId = target.id;
       gift.isOpened = true;
       if (!gift.title) gift.title = `Gift #${gift.physicalTag}`;
@@ -588,7 +635,9 @@ export function applyAction(state: GameState, action: GameAction): GameState {
         makeLog(
           next,
           'OVERRIDE',
-          `🛠️ Host assigned "${gift.title}" to ${target.name}${action.note ? ` (${action.note})` : ''}.`,
+          targetCurrentGift && prevHolderId
+            ? `🛠️ Host swapped "${gift.title}" and "${targetCurrentGift.title}" with ${target.name}.`
+            : `🛠️ Host assigned "${gift.title}" to ${target.name}${action.note ? ` (${action.note})` : ''}.`,
           { actorId: prevHolderId ?? undefined, targetPlayerId: target.id, giftId: gift.id },
           action.timestamp
         )
@@ -605,6 +654,8 @@ export function applyAction(state: GameState, action: GameAction): GameState {
       const waiting = next.players
         .filter((p) => !holders.has(p.id) && p.id !== next.currentActorId)
         .sort((a, b) => (a.drawOrder ?? 999) - (b.drawOrder ?? 999));
+      const unopenedCount = next.gifts.filter((g) => !g.isOpened).length;
+
       if (waiting.length > 0) {
         next.currentActorId = waiting[0].id;
         next.pendingUnwrap = null;
@@ -612,10 +663,14 @@ export function applyAction(state: GameState, action: GameAction): GameState {
         next.logs.push(
           makeLog(next, 'OVERRIDE', `🛠️ Host moved turn to ${waiting[0].name}.`, { actorId: waiting[0].id }, action.timestamp)
         );
-      } else {
+        changed = true;
+      } else if (unopenedCount === 0) {
         transitionAfterAllOpened(next, action.timestamp ?? Date.now());
+        changed = true;
+      } else {
+        // Keep current giftless actor active instead of finishing early with unopened gifts
+        return state;
       }
-      changed = true;
       break;
     }
 

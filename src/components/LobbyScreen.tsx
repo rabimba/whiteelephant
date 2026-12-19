@@ -53,14 +53,18 @@ export function LobbyScreen({
   const allTagsReady = state.allTagsReady;
   const canStartDraw = state.players.length >= 2 && allTagsReady;
 
-  const activeTagPlayerId = isLocal
-    ? state.players.some((p) => p.id === tagTargetPlayerId)
-      ? tagTargetPlayerId
-      : (state.players[0]?.id ?? '')
-    : myPlayerId;
+  const activeTagPlayerId =
+    isLocal || isHost
+      ? state.players.some((p) => p.id === tagTargetPlayerId)
+        ? tagTargetPlayerId
+        : (state.players[0]?.id ?? '')
+      : myPlayerId;
   const myRegisteredGift = state.gifts.find(
     (g) => g.broughtByPlayerId === activeTagPlayerId
   );
+  const activeTagPlayerRegistered = state.registeredPlayerIds.includes(activeTagPlayerId);
+  const showTagSelector =
+    isLocal || (isHost && state.players.length > 1);
 
   const handleAddPlayer = (e: React.FormEvent) => {
     e.preventDefault();
@@ -148,7 +152,7 @@ export function LobbyScreen({
               Put a number sticker (<code>#1…#{Math.max(state.players.length, 1)}</code>) on your wrapped gift and privately save it here so you &amp; your partner never pick it!
             </p>
 
-            {isLocal && state.players.length > 0 && (
+            {showTagSelector && state.players.length > 0 && (
               <div className="mb-3">
                 <label className="mb-1 block text-[11px] font-bold uppercase tracking-wider text-emerald-900">
                   Registering secretly for:
@@ -168,7 +172,7 @@ export function LobbyScreen({
               </div>
             )}
 
-            {myRegisteredGift && !isLocal ? (
+            {myRegisteredGift && !isLocal && activeTagPlayerId === myPlayerId ? (
               <div className="flex items-center justify-between rounded-2xl border border-emerald-300 bg-white px-4 py-3">
                 <div className="flex items-center gap-2 text-sm font-bold text-emerald-900">
                   <Check className="h-4 w-4 text-emerald-600" />
@@ -185,9 +189,15 @@ export function LobbyScreen({
                   Edit
                 </button>
               </div>
+            ) : activeTagPlayerRegistered && !isLocal && activeTagPlayerId !== myPlayerId ? (
+              <div className="mb-2 flex items-center gap-2 rounded-2xl border border-emerald-300 bg-white px-4 py-2.5 text-xs font-bold text-emerald-900">
+                <Check className="h-4 w-4 text-emerald-600" />
+                Tag already saved for{' '}
+                {state.players.find((p) => p.id === activeTagPlayerId)?.name ?? 'player'} (hidden to keep it a surprise!).
+              </div>
             ) : null}
 
-            {(!myRegisteredGift || tagDraft || isLocal) && state.players.length > 0 && (
+            {(!activeTagPlayerRegistered || tagDraft || isLocal || (isHost && activeTagPlayerId !== myPlayerId)) && state.players.length > 0 && (
               <form onSubmit={handleSaveTag} className="mt-2 space-y-2">
                 <div className="flex gap-2">
                   <input
@@ -212,7 +222,7 @@ export function LobbyScreen({
                       key={num}
                       type="button"
                       onClick={() => setTagDraft(num)}
-                      className={`min-h-[34px] min-w-[38px] rounded-xl px-2 text-xs font-bold transition ${
+                      className={`min-h-[40px] min-w-[42px] rounded-xl px-2 text-xs font-bold transition ${
                         tagDraft === num
                           ? 'bg-emerald-800 text-white'
                           : 'bg-white text-emerald-900 ring-1 ring-emerald-200'
@@ -283,14 +293,14 @@ export function LobbyScreen({
                       </div>
                     </div>
 
-                    {isHost && !p.isHost && (
+                    {isHost && (isLocal || !p.isHost) && (
                       <button
                         type="button"
                         aria-label={`Remove ${p.name}`}
                         onClick={() =>
                           onDispatch({ type: 'REMOVE_PLAYER', playerId: p.id })
                         }
-                        className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-stone-400 active:bg-red-100 active:text-red-700"
+                        className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-stone-400 active:bg-red-100 active:text-red-700"
                       >
                         <Trash2 className="h-4 w-4" />
                       </button>
@@ -412,9 +422,19 @@ export function LobbyScreen({
                     onDispatch({ type: 'UPDATE_RULES', rules: { usePhysicalTags: v } })
                   }
                 />
+                {!state.rules.usePhysicalTags && (
+                  <p className="rounded-xl bg-amber-50 px-3 py-2 text-xs font-medium text-amber-900">
+                    Heads up: Turning off secret gift tags disables checking who brought which gift (opening &amp; stealing partner-brought gifts). Blocking direct steals from your partner still works.
+                  </p>
+                )}
                 <ToggleRow
-                  label="Block opening partner's gift"
+                  label={
+                    state.rules.usePhysicalTags
+                      ? "Block opening partner's gift"
+                      : "Block opening partner's gift (needs tags)"
+                  }
                   checked={state.rules.blockPartnerOpen}
+                  disabled={!state.rules.usePhysicalTags}
                   onChange={(v) =>
                     onDispatch({ type: 'UPDATE_RULES', rules: { blockPartnerOpen: v } })
                   }
@@ -430,8 +450,13 @@ export function LobbyScreen({
                   }
                 />
                 <ToggleRow
-                  label="Block stealing a gift partner brought"
+                  label={
+                    state.rules.usePhysicalTags
+                      ? 'Block stealing a gift partner brought'
+                      : 'Block stealing a gift partner brought (needs tags)'
+                  }
                   checked={state.rules.blockPartnerGiftViaSteal}
+                  disabled={!state.rules.usePhysicalTags}
                   onChange={(v) =>
                     onDispatch({
                       type: 'UPDATE_RULES',
@@ -469,13 +494,17 @@ export function LobbyScreen({
         <div className="mx-auto max-w-md">
           {isHost ? (
             <>
-              {!canStartDraw && (
+              {!canStartDraw ? (
                 <p className="mb-2 text-center text-xs font-semibold text-amber-800">
                   {state.players.length < 2
                     ? 'Add at least 2 players to start.'
                     : `Waiting for ${state.players.length - registeredCount} player(s) to save their secret gift tag (or toggle tags off in Settings).`}
                 </p>
-              )}
+              ) : !state.hasValidPartnerMatching ? (
+                <p className="mb-2 rounded-xl bg-amber-100 px-3 py-1.5 text-center text-xs font-semibold text-amber-950">
+                  Heads up: This small group/couple pairing can&apos;t avoid own/partner gifts for everyone. Add another player or unpair to guarantee strict partner protection.
+                </p>
+              ) : null}
               <button
                 disabled={!canStartDraw}
                 onClick={() => onDispatch({ type: 'START_DRAW' })}
@@ -498,27 +527,30 @@ export function LobbyScreen({
 function ToggleRow({
   label,
   checked,
+  disabled,
   onChange,
 }: {
   label: string;
   checked: boolean;
+  disabled?: boolean;
   onChange: (v: boolean) => void;
 }) {
   return (
     <button
       type="button"
+      disabled={disabled}
       onClick={() => onChange(!checked)}
-      className="flex min-h-[40px] w-full items-center justify-between gap-3 text-left"
+      className="flex min-h-[42px] w-full items-center justify-between gap-3 text-left disabled:opacity-50"
     >
       <span className="font-medium text-stone-700">{label}</span>
       <span
         className={`relative h-7 w-12 shrink-0 rounded-full transition ${
-          checked ? 'bg-emerald-600' : 'bg-stone-300'
+          checked && !disabled ? 'bg-emerald-600' : 'bg-stone-300'
         }`}
       >
         <span
           className={`absolute top-0.5 h-6 w-6 rounded-full bg-white shadow transition-transform ${
-            checked ? 'translate-x-5.5' : 'translate-x-0.5'
+            checked && !disabled ? 'translate-x-5.5' : 'translate-x-0.5'
           }`}
         />
       </span>

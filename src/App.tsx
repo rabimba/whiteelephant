@@ -18,7 +18,7 @@ import {
   type GameState,
   type PublicGameState,
 } from './engine';
-import { playChime, setAudioMuted } from './lib/audio';
+import { initAudioUnlock, playChime, setAudioMuted } from './lib/audio';
 import {
   clearRoomCodeFromUrl,
   generatePlayerId,
@@ -33,6 +33,7 @@ import {
   saveMuted,
   saveSession,
   type AppMode,
+  type SavedSession,
 } from './lib/storage';
 import { useWakeLock } from './lib/wakeLock';
 import { GuestPeerClient, HostPeerServer } from './net/peerTransport';
@@ -57,15 +58,15 @@ function isGuestActionAllowed(senderPlayerId: string, action: GameAction): boole
 
 export function App() {
   const initialRoomFromUrl = useMemo(() => getRoomCodeFromUrl(), []);
-  const initialSavedSession = useMemo(() => loadSession(), []);
+  const [savedSession, setSavedSession] = useState<SavedSession | null>(() => loadSession());
 
   const [mode, setMode] = useState<AppMode>('home');
   const [roomCode, setRoomCode] = useState<string>('');
   const [myPlayerId, setMyPlayerId] = useState<string>(
-    () => initialSavedSession?.myPlayerId || generatePlayerId()
+    () => savedSession?.myPlayerId || generatePlayerId()
   );
-  const [myName, setMyName] = useState<string>(initialSavedSession?.myName || '');
-  const [myEmoji, setMyEmoji] = useState<string>(initialSavedSession?.myEmoji || '🎅');
+  const [myName, setMyName] = useState<string>(savedSession?.myName || '');
+  const [myEmoji, setMyEmoji] = useState<string>(savedSession?.myEmoji || '🎅');
 
   // Authoritative state (used in 'local' and 'host' modes)
   const [hostState, setHostState] = useState<GameState | null>(null);
@@ -79,6 +80,7 @@ export function App() {
   const hostServerRef = useRef<HostPeerServer | null>(null);
   const guestClientRef = useRef<GuestPeerClient | null>(null);
   const [connectionStatus, setConnectionStatus] = useState<ConnectionStatus>('idle');
+  const [connectionDetail, setConnectionDetail] = useState<string | null>(null);
   const [connectedCount, setConnectedCount] = useState<number>(0);
 
   // Modals / UX
@@ -92,6 +94,10 @@ export function App() {
   const toastTimerRef = useRef<number | null>(null);
   const lastLogIdRef = useRef<string | null>(null);
   const lastActorIdRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    initAudioUnlock();
+  }, []);
 
   useEffect(() => {
     setAudioMuted(muted);
@@ -146,6 +152,7 @@ export function App() {
     guestClientRef.current?.destroy();
     guestClientRef.current = null;
     setConnectionStatus('idle');
+    setConnectionDetail(null);
     setConnectedCount(0);
   }, []);
 
@@ -258,8 +265,9 @@ export function App() {
     (code: string, pid: string, name: string, emoji: string) => {
       teardownNetwork();
       const client = new GuestPeerClient(code, {
-        onStatus: (status) => {
+        onStatus: (status, detail) => {
           setConnectionStatus(status);
+          setConnectionDetail(detail ?? null);
         },
         getHelloPayload: () => ({
           type: 'HELLO',
@@ -284,9 +292,21 @@ export function App() {
   // Public state rendered by UI (strictly hides secret givers even on Host phone!)
   const viewState: PublicGameState | null = useMemo(() => {
     if (mode === 'guest') return guestState;
-    if (hostState) return projectStateForViewer(hostState, mode === 'local' ? null : myPlayerId);
-    return null;
-  }, [mode, guestState, hostState, myPlayerId]);
+    if (!hostState) return null;
+    // In local mode OR when host steps in for a guest's dead phone during active play,
+    // project from the active player's perspective so their pending tag and steal eligibility work.
+    const isPlayingPhase =
+      hostState.phase === 'PLAYING' || hostState.phase === 'FINAL_SWAP';
+    const effectiveViewerId =
+      mode === 'local'
+        ? isPlayingPhase
+          ? hostState.currentActorId
+          : null
+        : isPlayingPhase && hostActingAsId && hostActingAsId === hostState.currentActorId
+          ? hostActingAsId
+          : myPlayerId;
+    return projectStateForViewer(hostState, effectiveViewerId);
+  }, [mode, guestState, hostState, myPlayerId, hostActingAsId]);
 
   // Chimes & subtle confetti feedback on state transitions
   useEffect(() => {
@@ -378,11 +398,13 @@ export function App() {
       const next = applyAction(current, act);
       if (next !== current) {
         commitHostState(next);
-        if (act.type === 'STEAL_GIFT' || act.type === 'COMPLETE_OPEN') {
+        if (act.type === 'STEAL_GIFT' || act.type === 'COMPLETE_OPEN' || act.type === 'PASS_FINAL_SWAP') {
           setHostActingAsId(null);
         }
       } else if (act.type === 'REGISTER_GIFT_TAG') {
         showToast(`Tag #${act.physicalTag} is already taken — double-check your sticker!`);
+      } else if (act.type === 'HOST_ADVANCE_TURN') {
+        showToast('Unopened gifts remain — open or manually transfer a gift before finishing.');
       }
     },
     [mode, myPlayerId, commitHostState, showToast]
@@ -411,7 +433,15 @@ export function App() {
       player: { id: pid, name, avatarEmoji: emoji, isHost: true },
     });
     commitHostState(state);
-    saveSession({ mode: 'host', roomCode: code, myPlayerId: pid, myName: name, myEmoji: emoji });
+    const nextSession: SavedSession = {
+      mode: 'host',
+      roomCode: code,
+      myPlayerId: pid,
+      myName: name,
+      myEmoji: emoji,
+    };
+    saveSession(nextSession);
+    setSavedSession(nextSession);
     setMode('host');
     startHostServer(code);
     setQrOpen(true);
@@ -425,13 +455,15 @@ export function App() {
     setMyEmoji(emoji);
     setRoomCode(cleanCode);
     setGuestState(null);
-    saveSession({
+    const nextSession: SavedSession = {
       mode: 'guest',
       roomCode: cleanCode,
       myPlayerId: pid,
       myName: name,
       myEmoji: emoji,
-    });
+    };
+    saveSession(nextSession);
+    setSavedSession(nextSession);
     setMode('guest');
     startGuestClient(cleanCode, pid, name, emoji);
   };
@@ -443,13 +475,15 @@ export function App() {
     const savedLocal = loadHostState(code);
     const state = savedLocal && savedLocal.players.length > 0 ? savedLocal : createInitialState(code);
     commitHostState(state);
-    saveSession({
+    const nextSession: SavedSession = {
       mode: 'local',
       roomCode: code,
       myPlayerId,
       myName: myName || 'Host',
       myEmoji,
-    });
+    };
+    saveSession(nextSession);
+    setSavedSession(nextSession);
     setMode('local');
   };
 
@@ -466,6 +500,7 @@ export function App() {
       if (!savedState) {
         showToast('Previous game not found — start a new room.');
         saveSession(null);
+        setSavedSession(null);
         return;
       }
       setHostState(savedState);
@@ -473,6 +508,7 @@ export function App() {
       setMode(saved.mode);
       if (saved.mode === 'host') startHostServer(saved.roomCode);
     } else if (saved.mode === 'guest') {
+      setGuestState(null);
       setMode('guest');
       startGuestClient(saved.roomCode, saved.myPlayerId, saved.myName, saved.myEmoji);
     }
@@ -482,6 +518,8 @@ export function App() {
     teardownNetwork();
     clearRoomCodeFromUrl();
     setHostActingAsId(null);
+    setGuestState(null);
+    setSavedSession(loadSession());
     setMode('home');
   };
 
@@ -505,7 +543,7 @@ export function App() {
       {mode === 'home' && (
         <HomeScreen
           initialRoomCode={initialRoomFromUrl}
-          savedSession={initialSavedSession}
+          savedSession={savedSession}
           onHostParty={handleHostParty}
           onJoinParty={handleJoinParty}
           onStartLocal={handleStartLocal}
@@ -518,12 +556,16 @@ export function App() {
         <div className="safe-top safe-bottom mx-auto flex min-h-[100dvh] max-w-sm flex-col items-center justify-center px-6 text-center">
           <div className="animate-wiggle mb-4 text-6xl">🎁</div>
           <h2 className="text-xl font-black text-red-950">
-            Joining Room {roomCode}…
+            {connectionStatus === 'error'
+              ? `Couldn't Join ${roomCode}`
+              : `Joining Room ${roomCode}…`}
           </h2>
           <p className="mt-2 text-sm text-stone-600">
-            {connectionStatus === 'reconnecting'
-              ? 'Looking for the host phone. Make sure the host has the room open!'
-              : 'Connecting directly to the host phone…'}
+            {connectionStatus === 'error' && connectionDetail
+              ? connectionDetail
+              : connectionStatus === 'reconnecting'
+                ? 'Looking for the host phone. Make sure the host has the room open!'
+                : 'Connecting directly to the host phone…'}
           </p>
           <div className="mt-6 flex gap-2">
             <button
@@ -563,6 +605,7 @@ export function App() {
           isHost={isHost}
           isLocal={isLocal}
           onDispatch={dispatch}
+          onLeave={handleLeaveToHome}
         />
       )}
 
@@ -581,6 +624,7 @@ export function App() {
             onDispatch={dispatch}
             onOpenHostDrawer={() => setHostDrawerOpen(true)}
             onOpenRules={() => setRulesOpen(true)}
+            onLeave={handleLeaveToHome}
           />
         )}
 

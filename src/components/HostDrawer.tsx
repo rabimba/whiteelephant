@@ -71,7 +71,7 @@ export function HostDrawer({
           <button
             onClick={onClose}
             aria-label="Close host controls"
-            className="flex h-10 w-10 items-center justify-center rounded-full bg-stone-200/70 text-stone-700 active:scale-95"
+            className="flex h-11 w-11 items-center justify-center rounded-full bg-stone-200/70 text-stone-700 active:scale-95"
           >
             <X className="h-5 w-5" />
           </button>
@@ -103,7 +103,7 @@ export function HostDrawer({
             </button>
           )}
 
-          {state.phase === 'PLAYING' && state.currentActorId && isMultiplayer && (
+          {(state.phase === 'PLAYING' || state.phase === 'FINAL_SWAP') && state.currentActorId && isMultiplayer && (
             <div className="rounded-2xl border border-amber-200 bg-amber-50/80 p-3.5">
               <div className="mb-1 text-xs font-bold uppercase tracking-wider text-amber-900">
                 Phone Battery / Signal Lifesaver
@@ -181,7 +181,7 @@ export function HostDrawer({
             </div>
           )}
 
-          {state.phase === 'PLAYING' && (
+          {(state.phase === 'PLAYING' || state.phase === 'FINAL_SWAP') && (
             <button
               onClick={() => {
                 if (window.confirm('End the gift exchange now and show final results?')) {
@@ -192,7 +192,7 @@ export function HostDrawer({
               className="flex min-h-[48px] w-full items-center gap-3 rounded-2xl border border-stone-200 bg-white px-4 py-3 text-left text-sm font-bold text-stone-800 shadow-sm active:scale-[0.99]"
             >
               <Flag className="h-5 w-5 text-emerald-700" />
-              Finish Game Early
+              Finish Game Now
             </button>
           )}
 

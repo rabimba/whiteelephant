@@ -1,3 +1,4 @@
+import { hasValidRemainingMatching } from './matching';
 import { areAllTagsRegistered, getStealEligibility } from './rules';
 import type { GameState, StealEligibility } from './types';
 
@@ -12,11 +13,15 @@ export type PublicGameState = Omit<GameState, 'actionLog' | 'baseSnapshot'> & {
    */
   allTagsReady: boolean;
   registeredPlayerIds: string[];
+  /**
+   * True when every registered player can be matched to a distinct non-own/non-partner gift.
+   */
+  hasValidPartnerMatching: boolean;
 };
 
 /**
- * Strips secret gift ownership (`broughtByPlayerId`) and private pending tag
- * before sending state over the network OR displaying on a player's screen
+ * Strips secret gift ownership (`broughtByPlayerId`) and private pending gift
+ * metadata before sending state over the network OR displaying on a player's screen
  * so nobody (not even the host!) spoils who brought which wrapped gift.
  */
 export function projectStateForViewer(
@@ -38,6 +43,12 @@ export function projectStateForViewer(
       }
     }
   }
+
+  const allTagsReady = areAllTagsRegistered(state);
+  const hasValidPartnerMatching =
+    !state.rules.usePhysicalTags ||
+    !allTagsReady ||
+    hasValidRemainingMatching(state.players, state.gifts, state.rules);
 
   return {
     version: state.version,
@@ -68,6 +79,11 @@ export function projectStateForViewer(
     pendingUnwrap: state.pendingUnwrap
       ? {
           ...state.pendingUnwrap,
+          // Never expose which giftId or tag another player is about to unwrap
+          giftId:
+            state.pendingUnwrap.playerId === viewerPlayerId
+              ? state.pendingUnwrap.giftId
+              : '',
           physicalTag:
             state.pendingUnwrap.playerId === viewerPlayerId
               ? state.pendingUnwrap.physicalTag
@@ -79,10 +95,11 @@ export function projectStateForViewer(
     openedCounter: state.openedCounter,
     logs: state.logs.map((l) => ({ ...l })),
     viewerStealEligibility,
-    allTagsReady: areAllTagsRegistered(state),
+    allTagsReady,
     registeredPlayerIds: Array.from(
       new Set(state.gifts.map((g) => g.broughtByPlayerId).filter(Boolean))
     ),
+    hasValidPartnerMatching,
   };
 }
 

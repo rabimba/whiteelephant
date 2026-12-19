@@ -115,6 +115,10 @@ export class HostPeerServer {
       if (this.destroyed || this.peer !== peer) return;
       // unavailable-id often happens briefly when host refreshes on iOS Safari
       if (err.type === 'unavailable-id') {
+        if (this.retryAttempt >= 5) {
+          this.callbacks.onStatus('error', 'Room code is already in use by another tab or device.');
+          return;
+        }
         this.scheduleRetry('Resuming room...');
       } else if (err.type === 'network' || err.type === 'server-error' || err.type === 'socket-error' || err.type === 'socket-closed') {
         this.scheduleRetry('Connection paused — retrying...');
@@ -249,10 +253,12 @@ export class GuestPeerClient {
   private retryTimer: number | null = null;
   private pingTimer: number | null = null;
   private retryAttempt = 0;
+  private lastPongAt = 0;
 
   constructor(roomCode: string, callbacks: GuestPeerCallbacks) {
     this.roomCode = roomCode.toUpperCase();
     this.callbacks = callbacks;
+    this.lastPongAt = Date.now();
     this.connect();
     window.addEventListener('visibilitychange', this.handleWake);
     window.addEventListener('online', this.handleWake);
@@ -262,6 +268,13 @@ export class GuestPeerClient {
   private sendPing = () => {
     if (this.destroyed || document.visibilityState !== 'visible') return;
     if (this.conn && this.conn.open) {
+      // Detect half-open WebRTC connections after Wi-Fi/cellular switch
+      if (Date.now() - this.lastPongAt > 20000) {
+        this.lastPongAt = Date.now();
+        this.scheduleRetry('Connection stalled — reconnecting...');
+        this.connectHost();
+        return;
+      }
       try {
         this.conn.send({ type: 'PING', ts: Date.now() } satisfies ClientToHostMessage);
       } catch {
@@ -327,6 +340,10 @@ export class GuestPeerClient {
     peer.on('error', (err) => {
       if (this.destroyed || this.peer !== peer) return;
       if (err.type === 'peer-unavailable') {
+        if (this.retryAttempt >= 5) {
+          this.callbacks.onStatus('error', 'Room not found — double-check the code and make sure the host phone is open.');
+          return;
+        }
         this.scheduleRetry('Looking for host room...');
       } else {
         this.scheduleRetry('Reconnecting...');
@@ -365,6 +382,7 @@ export class GuestPeerClient {
     conn.on('open', () => {
       if (this.destroyed || this.conn !== conn) return;
       this.retryAttempt = 0;
+      this.lastPongAt = Date.now();
       this.callbacks.onStatus('connected');
       this.send(this.callbacks.getHelloPayload());
     });
@@ -373,7 +391,10 @@ export class GuestPeerClient {
       if (this.destroyed || this.conn !== conn) return;
       const msg = raw as HostToClientMessage;
       if (!msg || typeof msg !== 'object') return;
-      if (msg.type === 'PONG') return;
+      if (msg.type === 'PONG') {
+        this.lastPongAt = Date.now();
+        return;
+      }
       this.callbacks.onHostMessage(msg);
     });
 

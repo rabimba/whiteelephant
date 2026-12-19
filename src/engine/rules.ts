@@ -110,7 +110,7 @@ export function getStealEligibility(
     return {
       allowed: false,
       reason: 'SELF_BROUGHT',
-      shortLabel: 'You brought it',
+      shortLabel: 'Off-limits',
       message: "You can't steal the gift you brought yourself!",
     };
   }
@@ -124,8 +124,9 @@ export function getStealEligibility(
     return {
       allowed: false,
       reason: 'PARTNER_BRINGER',
-      shortLabel: "Partner's gift",
-      message: "No ending up with your partner's gift! ❤️",
+      // Neutral label preserves who-brought-what surprise until the final reveal
+      shortLabel: 'Off-limits',
+      message: "This gift isn't eligible for you to steal under the game rules.",
     };
   }
 

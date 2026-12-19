@@ -53,7 +53,7 @@ export function saveHostState(state: GameState): void {
       JSON.stringify(state)
     );
   } catch {
-    // If photos overflow localStorage (~5MB on iOS Safari), retry stripping photos from actionLog
+    // Fallback 1: strip photos from actionLog (keeps visible gift thumbnails)
     try {
       const lean: GameState = {
         ...state,
@@ -66,7 +66,22 @@ export function saveHostState(state: GameState): void {
         JSON.stringify(lean)
       );
     } catch {
-      // ignore
+      // Fallback 2: strip photos everywhere so game state is never lost on full iOS quota
+      try {
+        const minimal: GameState = {
+          ...state,
+          gifts: state.gifts.map((g) => ({ ...g, photoDataUrl: undefined })),
+          actionLog: state.actionLog.map((a) =>
+            a.type === 'COMPLETE_OPEN' ? { ...a, photoDataUrl: undefined } : a
+          ),
+        };
+        localStorage.setItem(
+          HOST_STATE_PREFIX + state.roomCode.toUpperCase(),
+          JSON.stringify(minimal)
+        );
+      } catch {
+        // ignore
+      }
     }
   }
 }

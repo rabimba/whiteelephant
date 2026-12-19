@@ -13,6 +13,19 @@ export function RulesModal({ open, onClose, rules }: RulesModalProps) {
 
   const budget = rules?.budgetText ?? '$25–$30';
   const maxSteals = rules?.maxStealsPerGift ?? 2;
+  const stealWord =
+    maxSteals === 1 ? 'first' : maxSteals === 2 ? 'second' : maxSteals === 3 ? 'third' : `${maxSteals}th`;
+
+  const formatRuleLine = (item: string) => {
+    let text = item.replace('$25–$30', budget);
+    if (text.includes('maximum of 2 times')) {
+      text =
+        maxSteals <= 0
+          ? '6. Gifts can be stolen an unlimited number of times (no freeze limit).'
+          : `6. Each gift can be stolen a maximum of ${maxSteals} time${maxSteals === 1 ? '' : 's'}. After the ${stealWord} steal, the gift is frozen and cannot be stolen again.`;
+    }
+    return text;
+  };
 
   return (
     <div
@@ -30,7 +43,7 @@ export function RulesModal({ open, onClose, rules }: RulesModalProps) {
           <button
             onClick={onClose}
             aria-label="Close rules"
-            className="flex h-10 w-10 items-center justify-center rounded-full bg-stone-200/70 text-stone-700 active:scale-95"
+            className="flex h-11 w-11 items-center justify-center rounded-full bg-stone-200/70 text-stone-700 active:scale-95"
           >
             <X className="h-5 w-5" />
           </button>
@@ -46,15 +59,18 @@ export function RulesModal({ open, onClose, rules }: RulesModalProps) {
                 {section.heading}
               </h3>
               <ul className="space-y-2 text-[15px] leading-snug text-stone-700">
-                {section.items.map((item) => {
-                  const text = item
-                    .replace('$25–$30', budget)
-                    .replace('maximum of 2 times', `maximum of ${maxSteals} time${maxSteals === 1 ? '' : 's'}`);
-                  return <li key={item}>{text}</li>;
-                })}
+                {section.items.map((item) => (
+                  <li key={item}>{formatRuleLine(item)}</li>
+                ))}
               </ul>
             </div>
           ))}
+
+          {rules && !rules.usePhysicalTags && (
+            <div className="rounded-2xl border border-amber-300 bg-amber-50 p-3.5 text-sm text-amber-900">
+              <strong>Note:</strong> Secret gift tags are turned off, so the app cannot check who brought each wrapped gift — only direct steals from your partner are blocked automatically.
+            </div>
+          )}
 
           {rules?.allowPlayer1FinalSwap && (
             <div className="rounded-2xl border border-amber-300 bg-amber-50 p-3.5 text-sm text-amber-900">

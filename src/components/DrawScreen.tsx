@@ -7,6 +7,7 @@ interface DrawScreenProps {
   isHost: boolean;
   isLocal: boolean;
   onDispatch: (action: GameAction) => void;
+  onLeave: () => void;
 }
 
 export function DrawScreen({
@@ -15,6 +16,7 @@ export function DrawScreen({
   isHost,
   isLocal,
   onDispatch,
+  onLeave,
 }: DrawScreenProps) {
   const ordered = getOrderedPlayers(asSelectorState(state));
   const me = state.players.find((p) => p.id === myPlayerId);
@@ -148,6 +150,14 @@ export function DrawScreen({
                 : 'Draw your number while everyone joins in!'}
             </div>
           )}
+          <button
+            onClick={() => {
+              if (window.confirm('Leave this party room?')) onLeave();
+            }}
+            className="w-full py-1 text-center text-xs font-bold text-stone-400"
+          >
+            Leave Room
+          </button>
         </div>
       </div>
     </div>

@@ -48,7 +48,8 @@ npm run build  # Type-check + build production PWA to dist/
 
 ## Party Hosting Tips (iOS)
 
-- Put everyone on the same **Wi-Fi** if possible (WebRTC connects fastest on local Wi-Fi).
+- Put everyone on the same **Wi-Fi** if possible (WebRTC uses public STUN without a TURN server, so same Wi-Fi is most reliable; strict cellular networks may require switching to Wi-Fi or using the built-in host fallback).
+- When testing locally with `npm run dev`, open the app using your laptop's **LAN IP** (not `localhost:5173`) so QR codes work on iPhones.
 - Stick numbers `#1, #2, #3…` on the wrapped gifts as guests arrive.
 - Host taps **Create Party Room** and shows the QR code — guests scan it with the **iPhone Camera app**!
 - Keep the host phone's tab open (Wake Lock helps keep the screen on). If someone's phone locks or dies, the host can open **Host Controls → Play Turn for [Name]** to keep the party moving.

@@ -3,6 +3,7 @@ import {
   BookOpen,
   Gift as GiftIcon,
   History,
+  LogOut,
   Settings2,
   Snowflake,
   Sparkles,
@@ -37,6 +38,7 @@ interface GameBoardProps {
   onDispatch: (action: GameAction) => void;
   onOpenHostDrawer: () => void;
   onOpenRules: () => void;
+  onLeave: () => void;
 }
 
 export function GameBoard({
@@ -51,6 +53,7 @@ export function GameBoard({
   onDispatch,
   onOpenHostDrawer,
   onOpenRules,
+  onLeave,
 }: GameBoardProps) {
   const [showLog, setShowLog] = useState(false);
 
@@ -84,13 +87,9 @@ export function GameBoard({
     if (!isMyTurn || !effectiveActorId) {
       return { allowed: false, reason: 'NOT_YOUR_TURN' };
     }
-    // Use host-computed eligibility when available on guest phone (protects secret partner-brought gifts!)
-    if (
-      !isHost &&
-      !isLocal &&
-      state.viewerStealEligibility &&
-      state.viewerStealEligibility[giftId]
-    ) {
+    // Always trust the host-computed eligibility map when present (covers Host, Local, and Guest
+    // without exposing secret broughtByPlayerId on any screen).
+    if (state.viewerStealEligibility && state.viewerStealEligibility[giftId]) {
       return state.viewerStealEligibility[giftId];
     }
     return getStealEligibility(selectorState, effectiveActorId, giftId);
@@ -134,14 +133,14 @@ export function GameBoard({
           <button
             onClick={onToggleMute}
             aria-label={muted ? 'Unmute sounds' : 'Mute sounds'}
-            className="flex h-9 w-9 items-center justify-center rounded-full border border-stone-200 bg-white text-stone-600 active:scale-95"
+            className="flex h-10 w-10 items-center justify-center rounded-full border border-stone-200 bg-white text-stone-600 active:scale-95"
           >
             {muted ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
           </button>
           <button
             onClick={() => setShowLog((v) => !v)}
             aria-label="Toggle activity log"
-            className={`flex h-9 w-9 items-center justify-center rounded-full border active:scale-95 ${
+            className={`flex h-10 w-10 items-center justify-center rounded-full border active:scale-95 ${
               showLog
                 ? 'border-red-300 bg-red-100 text-red-800'
                 : 'border-stone-200 bg-white text-stone-600'
@@ -152,17 +151,27 @@ export function GameBoard({
           <button
             onClick={onOpenRules}
             aria-label="Rules"
-            className="flex h-9 w-9 items-center justify-center rounded-full border border-stone-200 bg-white text-stone-600 active:scale-95"
+            className="flex h-10 w-10 items-center justify-center rounded-full border border-stone-200 bg-white text-stone-600 active:scale-95"
           >
             <BookOpen className="h-4 w-4" />
           </button>
-          {isHost && (
+          {isHost ? (
             <button
               onClick={onOpenHostDrawer}
               aria-label="Host controls"
-              className="flex h-9 w-9 items-center justify-center rounded-full border border-stone-200 bg-white text-stone-800 active:scale-95"
+              className="flex h-10 w-10 items-center justify-center rounded-full border border-stone-200 bg-white text-stone-800 active:scale-95"
             >
               <Settings2 className="h-4 w-4" />
+            </button>
+          ) : (
+            <button
+              onClick={() => {
+                if (window.confirm('Leave this party room?')) onLeave();
+              }}
+              aria-label="Leave room"
+              className="flex h-10 w-10 items-center justify-center rounded-full border border-stone-200 bg-white text-stone-600 active:scale-95"
+            >
+              <LogOut className="h-4 w-4" />
             </button>
           )}
         </div>
@@ -447,7 +456,7 @@ export function GameBoard({
                                 giftId: gift.id,
                               })
                             }
-                            className="min-h-[38px] shrink-0 rounded-xl bg-red-800 px-4 text-xs font-black text-white shadow-sm active:scale-95"
+                            className="min-h-[44px] shrink-0 rounded-xl bg-red-800 px-4 text-xs font-black text-white shadow-sm active:scale-95"
                           >
                             {isFinalSwap ? 'Swap!' : 'Steal! 😈'}
                           </button>
